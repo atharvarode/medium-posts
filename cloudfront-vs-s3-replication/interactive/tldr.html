@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Table / Cards Image</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d1117;--panel:#161d27;--panel2:#1c2531;--text:#e8edf2;--muted:#93a1b0;--line:#283444;--accent:#ff9900;--good:#2ecc71;--warn:#f5b041;--bad:#ff6b6b}
+:root[data-theme=light]{--bg:#ffffff;--panel:#f7f9fb;--panel2:#eef2f6;--text:#132030;--muted:#5b6876;--line:#dde3ea;--accent:#e07b00;--good:#1e9e57;--warn:#c98a00;--bad:#d93636}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg)}
+#stage{width:1400px;padding:48px 56px 40px;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,sans-serif}
+#kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+#title{margin:6px 0 0;font-size:36px;font-weight:800;letter-spacing:-.02em}
+#subtitle{margin:8px 0 0;color:var(--muted);font-size:18px}
+table{margin-top:28px;width:100%;border-collapse:separate;border-spacing:0;font-size:18px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+th,td{padding:16px 20px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.4}
+th{background:var(--panel2);font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+td:first-child{font-weight:700;background:var(--panel);width:22%}
+tr:last-child td{border-bottom:0}
+table.nowrap td:not(:first-child){white-space:nowrap}  /* set nowrap:true in config for numeric tables */
+tr.total td{font-weight:800;background:color-mix(in srgb,var(--accent) 12%,var(--panel));font-size:20px}
+.hl{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+th.hl{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel2))}
+.good{color:var(--good)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+#cards{margin-top:28px;display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:16px;padding:20px 22px}
+.card .ic{font-size:30px;line-height:1}
+.card h3{margin:12px 0 6px;font-size:20px}
+.card p{margin:0;color:var(--muted);font-size:16.5px;line-height:1.45}
+#foot{margin-top:18px;color:var(--muted);font-size:14px}
+.bgroup{margin-top:26px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 24px}
+.bgroup h3{margin:0 0 14px;font-size:19px;display:flex;justify-content:space-between;gap:12px}
+.bgroup h3 span{font-weight:500;color:var(--muted);font-size:15px}
+.brow{display:grid;grid-template-columns:300px 1fr 120px;gap:16px;align-items:center;margin:10px 0;font-size:17px}
+.brow .lbl{color:var(--text)}
+.brow .lbl small{display:block;color:var(--muted);font-size:13.5px}
+.track{height:26px;background:color-mix(in srgb,var(--line) 55%,transparent);border-radius:7px;overflow:hidden}
+.bar{height:100%;border-radius:7px;background:var(--c)}
+.brow .val{font-weight:800;font-size:19px;text-align:right;font-variant-numeric:tabular-nums}
+.brow.win .val{color:var(--good)} .brow.lose .val{color:var(--bad)}
+</style>
+</head>
+<body>
+<div id="stage"><div id="kicker"></div><h1 id="title"></h1><p id="subtitle"></p><div id="body"></div><div id="foot"></div></div>
+<script>
+/* ======================= CONFIG START ======================= */
+const TABLE = {
+  theme: "dark",
+  layout: "cards",
+  kicker: "TL;DR",
+  title: "Three rules for cross-region S3",
+  subtitle: "Screenshot this one",
+  cols: 3,
+  cards: [
+    { icon: "🧑‍💻", title: "CloudFront is for people", text: "Browsers, repeat views, many cities. Cached pages: ~15–63 ms. First 1 TB/month free.", cat: "network" },
+    { icon: "🖥️", title: "Replication is for servers", text: "Apps in another region. Pay $0.02/GB once, then read locally for free via a gateway endpoint.", cat: "storage" },
+    { icon: "📦", title: "Compression is for everyone", text: "Gzipped files cut my CloudFront first view from 1,436 to 758 ms and storage by ~90%.", cat: "ml" }
+  ],
+  footnote: ""
+};
+/* ======================= CONFIG END ======================= */
+const CAT = {compute:"#ED7100",storage:"#7AA116",database:"#C925D1",network:"#8C4FFF",integration:"#E7157B",security:"#DD344C",analytics:"#8C4FFF",ml:"#01A88D",management:"#E7157B",client:"#5A6B86"};
+const qs = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = qs.get("theme") || TABLE.theme;
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+$("#kicker").textContent = TABLE.kicker || ""; $("#title").textContent = TABLE.title || ""; $("#subtitle").textContent = TABLE.subtitle || ""; $("#foot").textContent = TABLE.footnote || "";
+const tone = v => /^✅/.test(v) ? "good" : /^⚠️/.test(v) ? "warn" : /^❌/.test(v) ? "bad" : "";
+if (TABLE.layout === "bars") {
+  const B = TABLE.bars, max = B.max || Math.max(...B.groups.flatMap(g => g.items.map(i => i.value)));
+  $("#body").innerHTML = B.groups.map(g => `<div class="bgroup"><h3>${esc(g.label)}<span>${esc(g.note || "")}</span></h3>` +
+    g.items.map(i => `<div class="brow ${i.tone || ""}" style="--c:${i.color || CAT[i.cat] || "var(--accent)"}"><div class="lbl">${esc(i.label)}${i.sub ? `<small>${esc(i.sub)}</small>` : ""}</div>` +
+      `<div class="track"><div class="bar" style="width:${Math.max(0.6, Math.min(100, i.value / max * 100)).toFixed(1)}%"></div></div><div class="val">${esc(i.display ?? i.value.toLocaleString("en-US") + " " + (B.unit || ""))}</div></div>`).join("") + "</div>").join("");
+} else if (TABLE.layout === "cards") {
+  $("#body").innerHTML = `<div id="cards" style="--cols:${TABLE.cols || 3}">` + TABLE.cards.map(c =>
+    `<div class="card" style="--c:${c.color || CAT[c.cat] || "var(--accent)"}"><div class="ic">${esc(c.icon || "")}</div><h3>${esc(c.title)}</h3><p>${esc(c.text)}</p></div>`).join("") + "</div>";
+} else {
+  const hc = TABLE.highlightCol ?? -1;
+  const head = "<tr>" + TABLE.columns.map((c, i) => `<th class="${i === hc ? "hl" : ""}">${esc(c)}</th>`).join("") + "</tr>";
+  const body = TABLE.rows.map((r, ri) => `<tr class="${TABLE.totalRow && ri === TABLE.rows.length - 1 ? "total" : ""}">` +
+    r.map((v, i) => `<td class="${[i === hc ? "hl" : "", i ? tone(v) : ""].join(" ")}">${esc(v)}</td>`).join("") + "</tr>").join("");
+  $("#body").innerHTML = `<table class="${TABLE.nowrap ? "nowrap" : ""}">${head}${body}</table>`;
+}
+</script>
+</body>
+</html>

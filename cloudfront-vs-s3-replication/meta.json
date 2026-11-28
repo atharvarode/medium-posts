@@ -1,0 +1,16 @@
+{
+  "title": "Cache It or Copy It? Choosing Between CloudFront and S3 CRR",
+  "subtitle": "What CloudFront and S3 Replication really do, what I measured from Mumbai, and the one question that tells you which to use",
+  "tags": [
+    "aws",
+    "cloudfront",
+    "amazon-s3",
+    "cloud-architecture",
+    "devops"
+  ],
+  "canonical": "",
+  "cover": "assets/hero.png",
+  "words": 2376,
+  "minutes": 10,
+  "embeds": []
+}

@@ -1,0 +1,233 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview · Cache It or Copy It? Choosing Between CloudFront and S3 CRR</title><meta name="description" content="What CloudFront and S3 Replication really do, what I measured from Mumbai, and the one question that tells you which to use">
+<meta property="og:title" content="Cache It or Copy It? Choosing Between CloudFront and S3 CRR"><meta property="og:description" content="What CloudFront and S3 Replication really do, what I measured from Mumbai, and the one question that tells you which to use">
+<meta property="og:image" content="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/hero.png">
+<style>
+*{box-sizing:border-box} body{margin:0;background:#fff;color:#242424;font:20px/1.6 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif}
+article{max-width:700px;margin:0 auto;padding:56px 24px 120px}
+h1,h2,h3,figcaption,#bar,#hint{font-family:"Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+h1.title{font-size:42px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2.subtitle{font-size:22px;color:#6b6b6b;font-weight:400;margin:0 0 36px;line-height:1.4}
+article h1:not(.title){font-size:28px;margin:52px 0 6px;letter-spacing:-.01em;font-weight:750}
+article h2:not(.subtitle){font-size:22px;margin:36px 0 4px;font-weight:700}
+p{margin:14px 0} a{color:inherit} strong{font-weight:700}
+figure{margin:36px -60px} figure img{width:100%;display:block;border-radius:4px}
+figcaption{text-align:center;color:#6b6b6b;font-size:14.5px;margin-top:10px}
+blockquote{margin:28px 0;padding:2px 0 2px 22px;border-left:3px solid #242424;font-style:italic}
+pre{background:#f2f2f2;padding:18px 20px;border-radius:4px;overflow-x:auto;font-size:15px;line-height:1.5}
+code{font-family:Menlo,Consolas,monospace;font-size:.86em;background:#f2f2f2;padding:2px 5px;border-radius:3px} pre code{background:none;padding:0;font-size:inherit}
+ul,ol{padding-left:28px} li{margin:6px 0}
+hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";letter-spacing:.6em;color:#6b6b6b}
+.embed-frame{margin:32px -60px} .embed-frame iframe{width:100%;height:620px;border:0;border-radius:6px;background:#0d1117}
+.embed-note{font:13px "Segoe UI",sans-serif;color:#1a8917;margin-top:6px;text-align:center}
+.embed-link{font:15px "Segoe UI",sans-serif;background:#f7f7f7;padding:12px 16px;border-radius:6px}
+#bar{position:sticky;top:0;z-index:9;background:#111;color:#eee;font-size:14px;display:flex;gap:16px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+#bar .tags i{font-style:normal;background:#333;padding:3px 9px;border-radius:99px;margin-right:6px}
+#bar button{margin-left:auto;background:#1a8917;color:#fff;border:0;border-radius:99px;padding:8px 16px;font-weight:600;cursor:pointer}
+#hint{background:#fff8e6;color:#5c4a00;font-size:14px;padding:10px 20px;line-height:1.6}
+@media (max-width:840px){figure,.embed-frame{margin-left:0;margin-right:0}}
+</style></head><body class="preview"><div id="bar">
+  <b>Preview</b><span>10 min read · 2376 words · 14 images · 0 embeds</span>
+  <span class="tags"><i>aws</i><i>cloudfront</i><i>amazon-s3</i><i>cloud-architecture</i><i>devops</i></span>
+  <button id="copy">Copy article for Medium</button>
+</div>
+<div id="hint">Images use hosted URLs, so they paste into Medium directly.
+</div><article><h1 class="title">Cache It or Copy It? Choosing Between CloudFront and S3 CRR</h1><h2 class="subtitle">What CloudFront and S3 Replication really do, what I measured from Mumbai, and the one question that tells you which to use</h2><figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/hero.png" alt="Cache It or Copy It? Choosing Between CloudFront and S3 CRR" data-local="assets/hero.png"></figure>
+<p>Imagine you run an app in two AWS regions: <strong>N. Virginia</strong> (<code>us-east-1</code>) and <strong>Mumbai</strong> (<code>ap-south-1</code>). Your S3 bucket lives in Virginia, because that&#39;s where everything started.</p>
+<p>Then the Mumbai side of the app starts rendering HTML reports straight out of that bucket. Pages feel sluggish. And a new line shows up on the bill: data transfer.</p>
+<p>Nothing is broken. The files are just <strong>12,000 km away from the people reading them</strong>.</p>
+<p>I hit exactly this, so I set up both of the usual fixes, CloudFront and S3 Cross-Region Replication, and timed them from a laptop in Mumbai. The results were not what I expected. One of them made a page&#39;s first load <strong>2.5× slower than doing nothing at all</strong>. Then the very same tool served that page in 15 ms.</p>
+<p>By the end of this post you&#39;ll know what each service actually does, why that happened, and which one your setup needs.</p>
+<h1>Where the time and the money go</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/flow-before.gif" alt="Request path from Mumbai to a bucket in Virginia" data-local="assets/flow-before.gif"><figcaption>Notice step 2 and 3: every single view makes the round trip to Virginia</figcaption></figure>
+<p>Two things hurt here.</p>
+<p><strong>Latency.</strong> A round trip between <code>us-east-1</code> and <code>ap-south-1</code> takes about <a href="https://www.economize.cloud/resources/aws/latency/us-east-1-vs-ap-south-1/">193 ms</a>. An HTTPS download needs several of those round trips. In my test, a typical page took <strong>576 ms</strong> with the connection already open, and <strong>2.8 seconds</strong> on a fresh connection.</p>
+<p><strong>Money.</strong> Every byte that leaves Virginia for Mumbai is billed as inter-region transfer: <strong>$0.02 per GB</strong>. If browsers download straight from the bucket, it&#39;s internet egress instead: <strong>$0.09 per GB</strong>.</p>
+<p>And nothing is remembered. The thousandth view of a page costs exactly as much as the first.</p>
+<p>AWS gives you two very different tools for this. Before comparing them, let&#39;s look at what each one is.</p>
+<h1>CloudFront in 2 minutes</h1>
+<p><strong>Amazon CloudFront is AWS&#39;s content delivery network (CDN).</strong> It&#39;s a global network of edge locations: small data centers in cities all over the world, close to where people actually are. My tests were answered by an edge in Mumbai itself.</p>
+<p>You point CloudFront at an <strong>origin</strong>, the place your files really live. That can be an S3 bucket, a load balancer, an API, or any web server. Users then request files from CloudFront instead of the origin. For every request:</p>
+<ol>
+<li>The request goes to the nearest edge location.</li>
+<li>If the edge already has a fresh copy, that&#39;s a <strong>cache hit</strong>. It answers immediately.</li>
+<li>If it doesn&#39;t, that&#39;s a <strong>cache miss</strong>. The edge fetches the file from the origin, keeps a copy, and answers.</li>
+</ol>
+<p>Three ideas carry most of CloudFront:</p>
+<ul>
+<li><strong>Cache behaviors</strong>: rules per path, such as &quot;cache <code>/reports/*</code> for a day, never cache <code>/api/*</code>&quot;.</li>
+<li><strong>TTL</strong> (time to live): how long the edge keeps a copy before checking the origin again.</li>
+<li><strong>Invalidation</strong>: forcing the edge to drop a copy early when the file changes. The first 1,000 paths a month are free, then $0.005 each.</li>
+</ul>
+<p>On pricing, you pay for data leaving the edge and for requests. <strong>Pulling files from an AWS origin like S3 is free.</strong></p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/cards-cloudfront.png" alt="What teams use CloudFront for" data-local="assets/cards-cloudfront.png"><figcaption>Caching is the headline, but CloudFront also handles security, private content and logic at the edge</figcaption></figure>
+<h1>S3 Replication in 2 minutes</h1>
+<p><strong>S3 Replication copies objects from one bucket to another, automatically and in the background.</strong> You add a rule to the source bucket that says three things:</p>
+<ul>
+<li><strong>What</strong> to copy: the whole bucket, a prefix like <code>reports/</code>, or objects with a certain tag.</li>
+<li><strong>Where</strong> to: a bucket in another region (Cross-Region Replication, CRR) or the same region (SRR), even in another AWS account.</li>
+<li><strong>Who</strong> does it: an IAM role that S3 assumes to read and write.</li>
+</ul>
+<p>From then on, every new object, and every new version of an object, is copied as soon as it lands.</p>
+<p>Why not just run <code>aws s3 sync</code> on a schedule? Because replication is event-driven, keeps metadata and versions intact, retries on its own, and tracks every object as <code>PENDING</code>, <code>COMPLETED</code> or <code>FAILED</code>. You can even change the storage class or owner of the copy on the way.</p>
+<p>You pay for the bytes copied between regions ($0.02/GB from Virginia to Mumbai), PUT requests on the destination, storage for the second copy, and an extra $0.015/GB if you turn on Replication Time Control.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/cards-replication.png" alt="The flavors of S3 Replication" data-local="assets/cards-replication.png"><figcaption>Same mechanism, different jobs: DR, compliance, log aggregation, or data close to compute</figcaption></figure>
+<h1>Two fixes, two very different ideas</h1>
+<p>Think of your bucket as a library in Virginia, and your readers are in Mumbai.</p>
+<p><strong>CloudFront is a photocopy kiosk on every street corner.</strong> The first time someone asks for a book, the kiosk orders it from Virginia, makes a copy, and keeps it for a while. Everyone after that gets the copy instantly.</p>
+<p><strong>S3 Replication is opening a second library branch in Mumbai.</strong> Every new book that arrives in Virginia is automatically shipped to the Mumbai branch. Readers always find it on the shelf. You pay for shelf space twice.</p>
+<p>Both sound like &quot;make it closer&quot;. They behave completely differently, and the difference shows up in exactly one place: <strong>the first time a file is read.</strong></p>
+<h1>Option A: CloudFront, the kiosk</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/flow-cloudfront.gif" alt="CloudFront request flow" data-local="assets/flow-cloudfront.gif"><figcaption>Notice: steps 2 and 3 only happen on a cache miss. Steps 5 and 6 never leave Mumbai</figcaption></figure>
+<p>The bucket stays private. With <a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html">Origin Access Control</a> (OAC), only your CloudFront distribution can read it. Users get signed URLs and talk to the nearest edge location, never to S3.</p>
+<p>Here&#39;s what I saw:</p>
+<ul>
+<li><strong>Cached pages arrived in 15–63 ms.</strong> Every repeat request was a cache hit, served from a Mumbai edge.</li>
+<li><strong>CloudFront compressed everything for free.</strong> A 2.1 MB HTML page arrived as 125 KB of brotli.</li>
+<li><strong>Transfer from S3 to CloudFront costs nothing.</strong> You pay for the edge → viewer leg only.</li>
+</ul>
+<p>And then the surprise.</p>
+<p><strong>The first view of a page took 1,436 ms. That&#39;s slower than reading S3 directly (576 ms).</strong></p>
+<p>Pause on that. On a cache miss, the edge has to fetch the <em>whole, uncompressed</em> file from Virginia before it can send anything. You get the ocean crossing, plus an extra hop.</p>
+<blockquote>
+<p>💡 The fix was boring: store the files gzipped. The edge then pulls a ~150 KB file across the ocean instead of 1–2 MB. First views dropped from 1,436 ms to 758 ms, and S3 storage for those files shrank by about 90%.</p>
+</blockquote>
+<p>CloudFront passes a stored gzip file through as-is, so repeat views stay just as fast.</p>
+<h1>Option B: S3 Cross-Region Replication, the branch library</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/flow-replication.gif" alt="S3 Cross-Region Replication flow" data-local="assets/flow-replication.gif"><figcaption>Notice: the copy (step 2) happens once, in the background. Reads (step 4) never leave Mumbai</figcaption></figure>
+<p>You add a replication rule to the Virginia bucket. From then on, every new object is copied to a bucket in Mumbai. Your pipeline doesn&#39;t change at all; it keeps writing to Virginia.</p>
+<p>What I measured:</p>
+<ul>
+<li><strong>Replication delay: 24–32 seconds</strong> (median 25 s), for files from 34 KB to 5.9 MB. 66 out of 66 objects arrived.</li>
+<li><strong>Reads from the Mumbai copy: 188 ms plain, 96 ms gzipped.</strong> And crucially, that&#39;s the same on the first view and the hundredth.</li>
+<li><strong>Reads cost nothing in transfer</strong> if your EC2 instances reach S3 through a <a href="https://aws.amazon.com/vpc/pricing/">gateway VPC endpoint</a>, which has no hourly or per-GB charge.</li>
+</ul>
+<p>The fine print matters, though:</p>
+<ul>
+<li><strong>Versioning must be on</strong> for both buckets (<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-requirements.html">docs</a>).</li>
+<li><strong>Existing objects are not copied.</strong> A new rule only replicates new writes. For the backlog, you run S3 Batch Replication.</li>
+<li><strong>Deletes are tricky.</strong> Delete markers are only replicated if you turn that on, and deleting a specific version is never replicated (<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-what-is-isnot-replicated.html">docs</a>).</li>
+<li><strong>You store everything twice:</strong> $0.023/GB-month in Virginia plus $0.025/GB-month in Mumbai.</li>
+</ul>
+<h1>The scoreboard</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/bars-results.png" alt="Measured download times for each option" data-local="assets/bars-results.png"><figcaption>Notice the two rankings flip: CloudFront wins repeat views, the Mumbai copy wins first views</figcaption></figure>
+<p>This one picture is the whole post.</p>
+<p><strong>If people reopen the same pages, CloudFront wins by a mile.</strong> If most pages are opened once, the gzipped Mumbai copy wins, because there&#39;s no cache to miss.</p>
+<p>Here&#39;s every number in one place, including two columns the chart hides: what happens on a brand-new connection, and how many bytes actually travel.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/table-latency.png" alt="Latency comparison table for all five options" data-local="assets/table-latency.png"><figcaption>Notice the bytes column: compression shrank a 420 KB page to about 20 KB, whichever route carried it</figcaption></figure>
+<p>Three things jump out:</p>
+<ul>
+<li><strong>New connections dominate everything.</strong> Even CloudFront&#39;s 15 ms becomes ~680 ms once you add a fresh HTTPS handshake. Browsers reuse connections, so real users mostly see the open-connection numbers.</li>
+<li><strong>Compression is free speed.</strong> The two gzipped options send about 20× fewer bytes than their plain twins.</li>
+<li><strong>Replication has a freshness cost.</strong> A new file isn&#39;t readable in Mumbai for about 25 seconds.</li>
+</ul>
+<p>And the bigger the page, the more it matters:</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/table-size.png" alt="Latency by page size" data-local="assets/table-size.png"><figcaption>Notice how the CloudFront first view grows with page size, while gzip keeps it in check</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/table-compare.png" alt="Side-by-side comparison of CloudFront and S3 Replication" data-local="assets/table-compare.png"><figcaption>Same problem, opposite strategies: cache near readers vs copy near readers</figcaption></figure>
+<h1>The question that decides it: who&#39;s fetching the file?</h1>
+<p>Everything above assumed a <strong>browser</strong> downloads the file. Now flip it: your <strong>app server</strong> in Mumbai reads the file and renders it into a page.</p>
+<p>That changes the bill completely, because <strong>CloudFront charges for data leaving the edge no matter who receives it</strong>, a browser or your own EC2 instance.</p>
+<blockquote>
+<p>CloudFront is for people. Replication is for servers.</p>
+</blockquote>
+<h1>Cost reality check</h1>
+<p>Let&#39;s price 2 TB a month in both situations, using AWS list prices as of November 2026.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/table-cost-users.png" alt="Cost of serving 2 TB per month to browsers in India" data-local="assets/table-cost-users.png"><figcaption>Notice: for text files, compression matters more than the route</figcaption></figure>
+<p>For browsers, all three routes cost roughly the same per GB. What really moves the bill is compression. CloudFront does it automatically; with S3 you have to store files gzipped. And CloudFront&#39;s always-free tier covers <strong>1 TB of transfer and 10 million requests every month</strong>, so a small team often pays nothing.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/table-cost-servers.png" alt="Cost of a Mumbai server reading 2 TB per month" data-local="assets/table-cost-servers.png"><figcaption>Notice: CloudFront is the most expensive way for a server to read its own files</figcaption></figure>
+<p>For servers, it&#39;s not close. Reading through CloudFront costs $0.109/GB. Reading across regions costs $0.02/GB plus ~193 ms per round trip. A local replica costs a one-time $0.02/GB to copy, and <strong>reads are free</strong>.</p>
+<blockquote>
+<p>💸 Hidden cost: if your Mumbai instances sit in a private subnet, cross-region reads go through a NAT gateway, which adds its own per-GB processing fee. Gateway endpoints only reach S3 in the <em>same</em> region, one more reason to replicate.</p>
+</blockquote>
+<h1>Hands-on: measure first, then fix</h1>
+<p>You need the AWS CLI v2 and two buckets you&#39;re allowed to play with. Replace the bucket names below with your own.</p>
+<h2>1. Measure what you have</h2>
+<p>Run this from where your readers are. Passing the same URL three times makes curl reuse one connection, like a browser does:</p>
+<pre><code class="language-bash">URL=&quot;https://&lt;presigned-or-cloudfront-url&gt;/reports/report.html&quot;
+curl -s -o /dev/null -H &quot;Accept-Encoding: br, gzip&quot; \
+  -w &quot;first byte %{time_starttransfer}s  total %{time_total}s  bytes %{size_download}\n&quot; \
+  &quot;$URL&quot; &quot;$URL&quot; &quot;$URL&quot;
+</code></pre>
+<p>Through CloudFront, check whether you hit the cache and which edge answered:</p>
+<pre><code class="language-bash">curl -sI &quot;$URL&quot; | grep -iE &quot;x-cache|x-amz-cf-pop&quot;
+</code></pre>
+<pre><code class="language-text">x-cache: Hit from cloudfront
+x-amz-cf-pop: BOM78-P1
+</code></pre>
+<p><code>BOM</code> is Mumbai&#39;s airport code. If you see <code>Miss from cloudfront</code> on every request, your cache settings aren&#39;t doing their job.</p>
+<h2>2. Store HTML gzipped (helps every option)</h2>
+<pre><code class="language-bash">gzip -9 -c report.html &gt; report.html.gz
+aws s3 cp report.html.gz s3://my-reports-use1/reports/report.html \
+  --content-type &quot;text/html; charset=utf-8&quot; \
+  --content-encoding gzip
+</code></pre>
+<p>Browsers and CloudFront decompress it automatically.</p>
+<h2>3. Replicate to Mumbai</h2>
+<p>Turn on versioning on both buckets, then add the rule:</p>
+<pre><code class="language-bash">aws s3api put-bucket-versioning --bucket my-reports-use1 \
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-versioning --bucket my-reports-aps1 \
+  --versioning-configuration Status=Enabled --region ap-south-1
+aws s3api put-bucket-replication --bucket my-reports-use1 \
+  --replication-configuration file://replication.json
+</code></pre>
+<pre><code class="language-json">{
+  &quot;Role&quot;: &quot;arn:aws:iam::&lt;account-id&gt;:role/s3-crr-reports&quot;,
+  &quot;Rules&quot;: [{
+    &quot;ID&quot;: &quot;reports-to-mumbai&quot;,
+    &quot;Status&quot;: &quot;Enabled&quot;,
+    &quot;Priority&quot;: 1,
+    &quot;Filter&quot;: { &quot;Prefix&quot;: &quot;reports/&quot; },
+    &quot;DeleteMarkerReplication&quot;: { &quot;Status&quot;: &quot;Disabled&quot; },
+    &quot;Destination&quot;: { &quot;Bucket&quot;: &quot;arn:aws:s3:::my-reports-aps1&quot; }
+  }]
+}
+</code></pre>
+<p>The role needs S3 as a trusted service, read access to the source and replicate access to the destination. The <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html">replication setup guide</a> has the exact policy, or the S3 console creates it for you when you add the rule there.</p>
+<p>Upload a file and watch it travel:</p>
+<pre><code class="language-bash">aws s3api head-object --bucket my-reports-use1 \
+  --key reports/report.html --query ReplicationStatus
+</code></pre>
+<pre><code class="language-text">&quot;COMPLETED&quot;
+</code></pre>
+<h2>4. Give Mumbai servers a free path to the replica</h2>
+<pre><code class="language-bash">aws ec2 create-vpc-endpoint --region ap-south-1 \
+  --vpc-id &lt;vpc-id&gt; --route-table-ids &lt;route-table-id&gt; \
+  --service-name com.amazonaws.ap-south-1.s3
+</code></pre>
+<p><strong>Cleanup:</strong> remove the replication rule (<code>aws s3api delete-bucket-replication</code>), then empty both buckets, including old versions, before deleting them.</p>
+<h1>Which one do I need?</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/cards-decision.png" alt="Decision guide for CloudFront vs S3 Replication" data-local="assets/cards-decision.png"><figcaption>Start with who&amp;#39;s fetching, then how often files are reopened</figcaption></figure>
+<p>The last card is worth a sentence. <strong>You don&#39;t have to choose.</strong> Replicate to Mumbai, then point a CloudFront distribution at the Mumbai bucket. First views come from a nearby origin, repeat views from the edge, and you get a disaster-recovery copy for free.</p>
+<h1>Gotchas I&#39;d want to know on day one</h1>
+<ul>
+<li><strong>A cold CloudFront cache can be slower than no CDN.</strong> If most files are viewed once, measure first views, not just averages.</li>
+<li><strong>New files take ~25 seconds to reach a replica.</strong> If a user clicks a link right after the pipeline writes the file, read from the source as a fallback, or use CloudFront.</li>
+<li><strong>Replication ignores what&#39;s already in the bucket.</strong> Plan a Batch Replication job for the backlog.</li>
+<li><strong>Stored gzip affects everyone who reads it.</strong> Browsers and CloudFront handle it; your own scripts calling <code>GetObject</code> must decompress.</li>
+<li><strong>New connections are expensive.</strong> In my tests, opening a fresh HTTPS connection added 0.6–2.3 s to every option, more than any routing choice saved. Keep connections alive wherever you can.</li>
+</ul>
+<h1>TL;DR</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/tldr.png" alt="Three rules for cross-region S3: CloudFront for people, replication for servers, compression for everyone" data-local="assets/tldr.png"><figcaption>Save this one for your next architecture review</figcaption></figure>
+<ul>
+<li>Browsers reopening files → <strong>CloudFront</strong>, ideally in front of gzipped files.</li>
+<li>Servers in another region → <strong>replicate</strong>, then read through a gateway endpoint.</li>
+<li>Either way → <strong>compress</strong>. It was the single biggest win in every test I ran.</li>
+</ul>
+<h1>How I tested</h1>
+<p>I copied 30 real HTML pages, from 32 KB to 2.1 MB, into a private S3 bucket in <code>us-east-1</code>. I then served them four ways: straight from S3, through CloudFront (with Origin Access Control and signed URLs), and from a replicated bucket in <code>ap-south-1</code>, both plain and gzipped.</p>
+<p>Every page was downloaded 3–5 times from a laptop in Mumbai, and I report the median. The CloudFront first-view comparison (original vs gzipped) came from a second run on the same day.</p>
+<p>Your absolute numbers will depend on your network and file sizes. <strong>The rankings are what matter</strong>, and those held up in every run. Prices are AWS list prices as of November 2026.</p>
+<p>Have you been surprised by a cache miss in production? Or are you replicating buckets just for latency? Tell me in the comments.</p>
+</article><script>
+document.getElementById('copy').onclick = async () => {
+  const a = document.querySelector('article').cloneNode(true);
+  a.querySelectorAll('.embed-frame').forEach(f => { const u = f.querySelector('code').textContent; const p = document.createElement('p'); p.textContent = u; f.replaceWith(p); });
+  
+  a.querySelector('.title')?.remove(); a.querySelector('.subtitle')?.remove();
+  const htmlStr = a.innerHTML, text = a.innerText;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([htmlStr], {type:'text/html'}), 'text/plain': new Blob([text], {type:'text/plain'}) })]); }
+  catch { const r = document.createRange(); document.body.appendChild(a); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); a.remove(); }
+  const b = document.getElementById('copy'); b.textContent = 'Copied ✓ (title & subtitle: type them in Medium)'; setTimeout(() => b.textContent = 'Copy article for Medium', 3000);
+};
+</script></body></html>
