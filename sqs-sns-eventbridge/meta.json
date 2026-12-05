@@ -1,0 +1,16 @@
+{
+  "title": "Queue, Topic or Bus? SQS vs SNS vs EventBridge",
+  "subtitle": "Three AWS messaging services, one food-delivery app, and a 10-second rule for picking the right one",
+  "tags": [
+    "aws",
+    "amazon-sqs",
+    "amazon-sns",
+    "eventbridge",
+    "serverless"
+  ],
+  "canonical": "",
+  "cover": "assets/hero.png",
+  "words": 1371,
+  "minutes": 6,
+  "embeds": []
+}

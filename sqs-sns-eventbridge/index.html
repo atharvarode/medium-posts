@@ -1,0 +1,158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Queue, Topic or Bus? SQS vs SNS vs EventBridge</title><meta name="description" content="Three AWS messaging services, one food-delivery app, and a 10-second rule for picking the right one">
+<meta property="og:title" content="Queue, Topic or Bus? SQS vs SNS vs EventBridge"><meta property="og:description" content="Three AWS messaging services, one food-delivery app, and a 10-second rule for picking the right one">
+<meta property="og:image" content="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/hero.png">
+<style>
+*{box-sizing:border-box} body{margin:0;background:#fff;color:#242424;font:20px/1.6 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif}
+article{max-width:700px;margin:0 auto;padding:56px 24px 120px}
+h1,h2,h3,figcaption,#bar,#hint{font-family:"Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+h1.title{font-size:42px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2.subtitle{font-size:22px;color:#6b6b6b;font-weight:400;margin:0 0 36px;line-height:1.4}
+article h1:not(.title){font-size:28px;margin:52px 0 6px;letter-spacing:-.01em;font-weight:750}
+article h2:not(.subtitle){font-size:22px;margin:36px 0 4px;font-weight:700}
+p{margin:14px 0} a{color:inherit} strong{font-weight:700}
+figure{margin:36px -60px} figure img{width:100%;display:block;border-radius:4px}
+figcaption{text-align:center;color:#6b6b6b;font-size:14.5px;margin-top:10px}
+blockquote{margin:28px 0;padding:2px 0 2px 22px;border-left:3px solid #242424;font-style:italic}
+pre{background:#f2f2f2;padding:18px 20px;border-radius:4px;overflow-x:auto;font-size:15px;line-height:1.5}
+code{font-family:Menlo,Consolas,monospace;font-size:.86em;background:#f2f2f2;padding:2px 5px;border-radius:3px} pre code{background:none;padding:0;font-size:inherit}
+ul,ol{padding-left:28px} li{margin:6px 0}
+hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";letter-spacing:.6em;color:#6b6b6b}
+.embed-frame{margin:32px -60px} .embed-frame iframe{width:100%;height:620px;border:0;border-radius:6px;background:#0d1117}
+.embed-note{font:13px "Segoe UI",sans-serif;color:#1a8917;margin-top:6px;text-align:center}
+.embed-link{font:15px "Segoe UI",sans-serif;background:#f7f7f7;padding:12px 16px;border-radius:6px}
+#bar{position:sticky;top:0;z-index:9;background:#111;color:#eee;font-size:14px;display:flex;gap:16px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+#bar .tags i{font-style:normal;background:#333;padding:3px 9px;border-radius:99px;margin-right:6px}
+#bar button{margin-left:auto;background:#1a8917;color:#fff;border:0;border-radius:99px;padding:8px 16px;font-weight:600;cursor:pointer}
+#hint{background:#fff8e6;color:#5c4a00;font-size:14px;padding:10px 20px;line-height:1.6}
+@media (max-width:840px){figure,.embed-frame{margin-left:0;margin-right:0}}
+</style></head><body><article><h1 class="title">Queue, Topic or Bus? SQS vs SNS vs EventBridge</h1><h2 class="subtitle">Three AWS messaging services, one food-delivery app, and a 10-second rule for picking the right one</h2><figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/hero.png" alt="Queue, Topic or Bus? SQS vs SNS vs EventBridge"></figure>
+<p>Friday, 8 PM. Someone taps <strong>Place order</strong> in your food-delivery app.</p>
+<p>Your order service now does five things, one after another: tell the restaurant, find a rider, text the customer, update analytics, run a fraud check. Then the SMS provider slows down to 4 seconds per text, and checkout starts timing out for <em>everyone</em>.</p>
+<p>Nothing is broken. Everything is just <strong>wired together</strong>.</p>
+<p>AWS gives you three services to un-wire it: <strong>SQS, SNS and EventBridge</strong>. They look alike on paper. By the end of this post you&#39;ll know which one to reach for in 10 seconds, and why most real systems use two of them together.</p>
+<h1>The problem in one picture</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-coupled.gif" alt="Order service calling five systems in a row"><figcaption>Notice: the customer waits for every step, including the slow SMS</figcaption></figure>
+<p>The customer only cares about one thing: <em>is my order placed?</em> Everything else can happen a moment later. What you need is a messenger in the middle, so the order service can say &quot;order placed&quot; once and get back to work.</p>
+<p>Each of the three services is a different kind of messenger.</p>
+<h1>SQS: the ticket rail</h1>
+<p>Picture the rail in a restaurant kitchen. The waiter clips an order ticket on it and walks away. Cooks pull tickets <strong>when they&#39;re ready</strong>. If the kitchen is slammed, tickets just wait a little longer. Nothing is lost.</p>
+<p>That&#39;s <strong>Amazon SQS</strong>, a queue. One side sends messages, the other side <strong>pulls</strong> them.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-sqs.gif" alt="SQS flow: order waits in a queue until a worker pulls it"><figcaption>Notice: the message waits in the queue, and a failed one goes to the dead-letter queue instead of disappearing</figcaption></figure>
+<p>What makes it useful:</p>
+<ul>
+<li><strong>It absorbs spikes.</strong> Messages wait up to 14 days (4 by default) until a consumer is ready.</li>
+<li><strong>Retries are built in.</strong> A consumer that crashes never deletes the message, so it reappears after the <em>visibility timeout</em>. After a few failures it moves to a <strong>dead-letter queue</strong> for you to inspect.</li>
+<li><strong>Two flavors.</strong> <em>Standard</em> queues are nearly unlimited but may deliver a message twice and out of order. <em>FIFO</em> queues keep order per group and process each message once.</li>
+<li><strong>Bigger payloads.</strong> Messages can be up to 1 MiB since <a href="https://aws.amazon.com/about-aws/whats-new/2025/08/amazon-sqs-max-payload-size-1mib">August 2025</a>.</li>
+</ul>
+<p>The catch: <strong>one message is handled by one consumer.</strong> Two cooks never get the same ticket. If the rider service <em>and</em> the SMS service both need the order, a single queue can&#39;t do it.</p>
+<h1>SNS: the loudspeaker</h1>
+<p>Now picture the pass, where the head chef shouts <strong>&quot;Order 42 is ready!&quot;</strong> Everyone who cares hears it at the same moment: the rider, the packer, the front desk.</p>
+<p>That&#39;s <strong>Amazon SNS</strong>, a topic. You publish once, and SNS <strong>pushes</strong> a copy to every subscriber: SQS queues, Lambda functions, HTTP endpoints, email, SMS.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-sns.gif" alt="SNS flow: one publish fans out to three subscribers"><figcaption>Notice: one publish, three copies, delivered at the same time</figcaption></figure>
+<ul>
+<li><strong>Fan-out is the whole point.</strong> Add a new subscriber without touching the publisher.</li>
+<li><strong>Filter policies</strong> let a subscriber receive only what it cares about, such as only orders with <code>&quot;city&quot;: &quot;Mumbai&quot;</code>.</li>
+<li><strong>It doesn&#39;t store anything.</strong> SNS retries delivery, but if a subscriber is down for long, the message is gone unless you attached a dead-letter queue.</li>
+</ul>
+<p>The catch: it shouts, it doesn&#39;t remember. That&#39;s why the classic pattern is <strong>SNS in front of SQS queues</strong>. More on that in a second.</p>
+<h1>EventBridge: the dispatch desk</h1>
+<p>Finally, picture a dispatcher reading every incoming order and routing it by rules: <em>orders over ₹2,000 go to fraud check, grocery orders go to the dark store, everything goes to analytics.</em></p>
+<p>That&#39;s <strong>Amazon EventBridge</strong>, an event bus. Producers send events, and <strong>rules</strong> match on the content of the event to decide where it goes.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-eventbridge.gif" alt="EventBridge flow: rules route events by their content"><figcaption>Notice: the analytics rule matches every order, but only the big order also reaches fraud check</figcaption></figure>
+<ul>
+<li><strong>Content-based routing.</strong> Rules match any field in the JSON: prefixes, number ranges, &quot;exists&quot;, &quot;anything but&quot;.</li>
+<li><strong>AWS and SaaS events for free.</strong> EC2 state changes, S3 uploads and CodePipeline runs land on the default bus already. Partners like Shopify, Stripe and Datadog can send events straight in.</li>
+<li><strong>Archive and replay.</strong> Keep events and re-send them later. Handy after a bug fix.</li>
+<li><strong>Fast enough now.</strong> AWS cut P99 delivery latency from about 2.2 s to about <a href="https://aws.amazon.com/about-aws/whats-new/2024/11/amazon-eventbridge-improvement-latency-event-buses">130 ms</a> in 2024.</li>
+<li><strong>New in September 2026:</strong> an <a href="https://aws.amazon.com/about-aws/whats-new/2026/09/eventbridge-relaunches-custom-event-buses/">enhanced custom event bus</a> with built-in retention, strict ordering, deduplication and pricing by data volume. The original is now called the <em>classic</em> bus.</li>
+</ul>
+<p>The catch: a rule can have at most 5 targets, and the classic bus costs twice as much per event as SNS.</p>
+<h1>Side by side</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/table-compare.png" alt="Comparison of SQS, SNS and EventBridge"><figcaption>The one-word summary: SQS waits, SNS shouts, EventBridge routes</figcaption></figure>
+<h1>Better together</h1>
+<p>In production you rarely pick just one. You combine a <strong>router</strong> that decides <em>who</em> gets the message with a <strong>buffer</strong> that protects <em>each</em> consumer.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-combo.png" alt="SNS or EventBridge in front, one SQS queue per consumer"><figcaption>Notice: each consumer gets its own queue, so a slow SMS service can&amp;#39;t hold up the rider service</figcaption></figure>
+<ul>
+<li><strong>SNS → SQS fan-out:</strong> simple, cheap, high volume. Use it when every consumer wants (roughly) every message.</li>
+<li><strong>EventBridge → SQS:</strong> when routing depends on <em>what&#39;s in</em> the event, or the events come from AWS services and SaaS tools.</li>
+</ul>
+<p>Either way, the SMS provider can be slow all night. Its queue grows, it catches up, and checkout never notices.</p>
+<h1>Hands-on: wire it up in 10 minutes</h1>
+<p>You need the AWS CLI and a sandbox account. Everything here fits in the free tier.</p>
+<p><strong>1. A queue for the rider service, and a topic for orders</strong></p>
+<pre><code class="language-bash">Q_URL=$(aws sqs create-queue --queue-name rider-orders \
+  --attributes ReceiveMessageWaitTimeSeconds=20 \
+  --query QueueUrl --output text)
+Q_ARN=$(aws sqs get-queue-attributes --queue-url $Q_URL \
+  --attribute-names QueueArn --query Attributes.QueueArn --output text)
+TOPIC=$(aws sns create-topic --name orders --query TopicArn --output text)
+</code></pre>
+<p><strong>2. Let the topic write to the queue, then subscribe with a filter</strong></p>
+<pre><code class="language-bash">aws sqs set-queue-attributes --queue-url $Q_URL --attributes &#39;{
+  &quot;Policy&quot;: &quot;{\&quot;Statement\&quot;:[{\&quot;Effect\&quot;:\&quot;Allow\&quot;,\&quot;Principal\&quot;:{\&quot;Service\&quot;:\&quot;sns.amazonaws.com\&quot;},\&quot;Action\&quot;:\&quot;sqs:SendMessage\&quot;,\&quot;Resource\&quot;:\&quot;&#39;$Q_ARN&#39;\&quot;,\&quot;Condition\&quot;:{\&quot;ArnEquals\&quot;:{\&quot;aws:SourceArn\&quot;:\&quot;&#39;$TOPIC&#39;\&quot;}}}]}&quot;
+}&#39;
+
+aws sns subscribe --topic-arn $TOPIC --protocol sqs \
+  --notification-endpoint $Q_ARN \
+  --attributes &#39;{&quot;RawMessageDelivery&quot;:&quot;true&quot;,&quot;FilterPolicy&quot;:&quot;{\&quot;city\&quot;:[\&quot;Mumbai\&quot;]}&quot;}&#39;
+</code></pre>
+<p><strong>3. Publish two orders and see which one arrives</strong></p>
+<pre><code class="language-bash">aws sns publish --topic-arn $TOPIC --message &#39;{&quot;orderId&quot;:42,&quot;total&quot;:2400}&#39; \
+  --message-attributes &#39;{&quot;city&quot;:{&quot;DataType&quot;:&quot;String&quot;,&quot;StringValue&quot;:&quot;Mumbai&quot;}}&#39;
+aws sns publish --topic-arn $TOPIC --message &#39;{&quot;orderId&quot;:43,&quot;total&quot;:300}&#39; \
+  --message-attributes &#39;{&quot;city&quot;:{&quot;DataType&quot;:&quot;String&quot;,&quot;StringValue&quot;:&quot;Pune&quot;}}&#39;
+
+aws sqs receive-message --queue-url $Q_URL --query &#39;Messages[].Body&#39;
+</code></pre>
+<p>Expected output: only the Mumbai order made it through the filter.</p>
+<pre><code class="language-json">[
+    &quot;{\&quot;orderId\&quot;:42,\&quot;total\&quot;:2400}&quot;
+]
+</code></pre>
+<p><strong>4. The same idea with EventBridge: route big orders by content</strong></p>
+<pre><code class="language-bash">aws events put-rule --name big-orders --event-pattern &#39;{
+  &quot;source&quot;: [&quot;food.orders&quot;],
+  &quot;detail&quot;: { &quot;total&quot;: [{ &quot;numeric&quot;: [&quot;&gt;&quot;, 2000] }] }
+}&#39;
+</code></pre>
+<p>Before wiring targets, check that the pattern matches what you think it matches. This saves hours:</p>
+<pre><code class="language-bash">aws events test-event-pattern --event-pattern &#39;{&quot;source&quot;:[&quot;food.orders&quot;],&quot;detail&quot;:{&quot;total&quot;:[{&quot;numeric&quot;:[&quot;&gt;&quot;,2000]}]}}&#39; \
+  --event &#39;{&quot;id&quot;:&quot;1&quot;,&quot;account&quot;:&quot;123456789012&quot;,&quot;source&quot;:&quot;food.orders&quot;,&quot;time&quot;:&quot;2026-12-05T20:00:00Z&quot;,&quot;region&quot;:&quot;us-east-1&quot;,&quot;resources&quot;:[],&quot;detail-type&quot;:&quot;OrderPlaced&quot;,&quot;detail&quot;:{&quot;total&quot;:2400}}&#39;
+</code></pre>
+<pre><code class="language-json">{
+    &quot;Result&quot;: true
+}
+</code></pre>
+<p>From here, <code>aws events put-targets</code> points the rule at a queue or a Lambda function.</p>
+<p><strong>Clean up:</strong> <code>aws sns delete-topic --topic-arn $TOPIC</code>, <code>aws sqs delete-queue --queue-url $Q_URL</code>, <code>aws events delete-rule --name big-orders</code>.</p>
+<h1>Cost reality check</h1>
+<p>Say the app handles <strong>10 million orders a month</strong> (about 2 KB each), delivered to 3 consumers, each with its own SQS queue.</p>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/table-cost.png" alt="Monthly cost for 10 million orders to 3 consumers"><figcaption>Notice: the router is the cheap part. Batching SQS receives and deletes cuts the bill by more than half</figcaption></figure>
+<p>Two takeaways:</p>
+<ul>
+<li><strong>The router barely matters.</strong> SNS costs $4.50 and classic EventBridge $10.00 for 10 million events. Pick on features, not price.</li>
+<li><strong>SQS calls add up.</strong> Every message costs a send, a receive and a delete. Receiving and deleting in batches of 10, plus long polling (<code>ReceiveMessageWaitTimeSeconds=20</code>), is the biggest saving on the table.</li>
+</ul>
+<h1>Which one do I need?</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/cards-decision.png" alt="Decision guide for SQS, SNS and EventBridge"><figcaption>Ask these three questions in order</figcaption></figure>
+<p><strong>Gotchas that bite in production</strong></p>
+<ul>
+<li><strong>Standard queues can deliver twice.</strong> Make consumers idempotent: processing order 42 twice must not charge the customer twice.</li>
+<li><strong>Visibility timeout too short = duplicate work.</strong> With Lambda, AWS recommends at least 6× the function timeout.</li>
+<li><strong>SNS to HTTP has no safety net</strong> unless you add a dead-letter queue to the subscription.</li>
+<li><strong>EventBridge rules fail silently.</strong> A typo in a pattern just matches nothing. Use <code>test-event-pattern</code>.</li>
+<li><strong>Watch for loops.</strong> A Lambda that is triggered by a rule and publishes an event that matches the same rule will run forever, and bill you for it.</li>
+</ul>
+<h1>TL;DR</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/tldr.png" alt="SQS vs SNS vs EventBridge cheat-sheet"><figcaption>Save this for your next design review</figcaption></figure>
+<ul>
+<li><strong>SQS</strong> when work must <strong>wait</strong> safely for a worker.</li>
+<li><strong>SNS</strong> when one message must reach <strong>many</strong> subscribers, fast.</li>
+<li><strong>EventBridge</strong> when events must be <strong>routed by content</strong>, or come from AWS and SaaS.</li>
+<li>In production: <strong>SNS or EventBridge in front, one SQS queue per consumer.</strong></li>
+</ul>
+<p><em>Prices are for us-east-1 from the AWS Price List as of December 2026.</em></p>
+<p>Which combination are you running today, and has a queue ever saved you on a busy night? Tell me in the comments.</p>
+</article></body></html>
