@@ -59,17 +59,17 @@ hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";lette
 </ul>
 <p><strong>Why any data loss at all?</strong> DRS copies <strong>asynchronously</strong>. A write lands on the Mumbai disk first and reaches Hyderabad a moment later. Whatever was still in transit when Mumbai dropped is lost. Waiting longer to fail over adds to RTO, never to RPO.</p>
 <h2>Route 53: the name</h2>
-<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-route53.gif" alt="How a Route 53 failover record chooses Mumbai or Hyderabad" data-local="assets/flow-route53.gif"><figcaption>Notice: if both checks are unhealthy, Route 53 still answers Mumbai, so a false alarm can&amp;#39;t move traffic</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-route53.gif" alt="How a Route 53 failover record chooses Mumbai or Hyderabad" data-local="assets/flow-route53.gif"><figcaption>Notice: if both checks are unhealthy, Route 53 still answers Mumbai, so a false alarm can't move traffic</figcaption></figure>
 <h2>ARC: the switch you control</h2>
 <p>ARC comes in two flavours: <strong>Region switch</strong> (a runbook ARC executes) and <strong>routing control</strong> (on/off switches). Both appear below.</p>
 <h1>Four ways to throw the switch</h1>
-<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/table-options.png" alt="Comparison of the four failover options" data-local="assets/table-options.png"><figcaption>Notice the &amp;#39;goes back&amp;#39; column</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/table-options.png" alt="Comparison of the four failover options" data-local="assets/table-options.png"><figcaption>Notice the 'goes back' column</figcaption></figure>
 <h2>A · Route 53 + a person</h2>
 <p>The alarm pages on-call, who runs <code>drs start-recovery</code>. Route 53 follows on its own once Hyderabad is healthy (the diagram above).</p>
 <h2>B · Automatic launch</h2>
 <figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-autolaunch.png" alt="Automatic launch only when two signals agree" data-local="assets/flow-autolaunch.png"><figcaption>Notice: the Lambda also checks a lock, so it never launches twice</figcaption></figure>
 <h2>C · ARC Region switch (my pick)</h2>
-<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-arc-setup.png" alt="How the Region switch plan is set up" data-local="assets/flow-arc-setup.png"><figcaption>Notice: there&amp;#39;s no built-in DRS block, so two small Lambdas do the DRS work</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-arc-setup.png" alt="How the Region switch plan is set up" data-local="assets/flow-arc-setup.png"><figcaption>Notice: there's no built-in DRS block, so two small Lambdas do the DRS work</figcaption></figure>
 <figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-regionswitch.gif" alt="Region switch plan executing step by step" data-local="assets/flow-regionswitch.gif"><figcaption>Notice: only the approval needs a human</figcaption></figure>
 <p>One approved action runs every step in order, from the DR region, and records the time of each step. The Route 53 step <strong>worked with a private hosted zone</strong>.</p>
 <h2>D · ARC routing control</h2>
