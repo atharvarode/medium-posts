@@ -1,0 +1,16 @@
+{
+  "title": "Region Down, Now What? Disaster Recovery on AWS, Tested",
+  "subtitle": "A hands-on cross-region DR drill with DRS, Route 53 and ARC: Mumbai to Hyderabad, RTO 14 minutes 48 seconds, RPO 2.5 seconds",
+  "tags": [
+    "aws",
+    "disaster-recovery",
+    "route-53",
+    "aws-drs",
+    "cloud-architecture"
+  ],
+  "canonical": "",
+  "cover": "assets/hero.png",
+  "words": 698,
+  "minutes": 3,
+  "embeds": []
+}

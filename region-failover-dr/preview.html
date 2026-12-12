@@ -1,0 +1,128 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview · Region Down, Now What? Disaster Recovery on AWS, Tested</title><meta name="description" content="A hands-on cross-region DR drill with DRS, Route 53 and ARC: Mumbai to Hyderabad, RTO 14 minutes 48 seconds, RPO 2.5 seconds">
+<meta property="og:title" content="Region Down, Now What? Disaster Recovery on AWS, Tested"><meta property="og:description" content="A hands-on cross-region DR drill with DRS, Route 53 and ARC: Mumbai to Hyderabad, RTO 14 minutes 48 seconds, RPO 2.5 seconds">
+<meta property="og:image" content="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/hero.png">
+<style>
+*{box-sizing:border-box} body{margin:0;background:#fff;color:#242424;font:20px/1.6 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif}
+article{max-width:700px;margin:0 auto;padding:56px 24px 120px}
+h1,h2,h3,figcaption,#bar,#hint{font-family:"Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+h1.title{font-size:42px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2.subtitle{font-size:22px;color:#6b6b6b;font-weight:400;margin:0 0 36px;line-height:1.4}
+article h1:not(.title){font-size:28px;margin:52px 0 6px;letter-spacing:-.01em;font-weight:750}
+article h2:not(.subtitle){font-size:22px;margin:36px 0 4px;font-weight:700}
+p{margin:14px 0} a{color:inherit} strong{font-weight:700}
+figure{margin:36px -60px} figure img{width:100%;display:block;border-radius:4px}
+figcaption{text-align:center;color:#6b6b6b;font-size:14.5px;margin-top:10px}
+blockquote{margin:28px 0;padding:2px 0 2px 22px;border-left:3px solid #242424;font-style:italic}
+pre{background:#f2f2f2;padding:18px 20px;border-radius:4px;overflow-x:auto;font-size:15px;line-height:1.5}
+code{font-family:Menlo,Consolas,monospace;font-size:.86em;background:#f2f2f2;padding:2px 5px;border-radius:3px} pre code{background:none;padding:0;font-size:inherit}
+ul,ol{padding-left:28px} li{margin:6px 0}
+hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";letter-spacing:.6em;color:#6b6b6b}
+.embed-frame{margin:32px -60px} .embed-frame iframe{width:100%;height:620px;border:0;border-radius:6px;background:#0d1117}
+.embed-note{font:13px "Segoe UI",sans-serif;color:#1a8917;margin-top:6px;text-align:center}
+.embed-link{font:15px "Segoe UI",sans-serif;background:#f7f7f7;padding:12px 16px;border-radius:6px}
+#bar{position:sticky;top:0;z-index:9;background:#111;color:#eee;font-size:14px;display:flex;gap:16px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+#bar .tags i{font-style:normal;background:#333;padding:3px 9px;border-radius:99px;margin-right:6px}
+#bar button{margin-left:auto;background:#1a8917;color:#fff;border:0;border-radius:99px;padding:8px 16px;font-weight:600;cursor:pointer}
+#hint{background:#fff8e6;color:#5c4a00;font-size:14px;padding:10px 20px;line-height:1.6}
+@media (max-width:840px){figure,.embed-frame{margin-left:0;margin-right:0}}
+</style></head><body class="preview"><div id="bar">
+  <b>Preview</b><span>3 min read · 698 words · 16 images · 0 embeds</span>
+  <span class="tags"><i>aws</i><i>disaster-recovery</i><i>route-53</i><i>aws-drs</i><i>cloud-architecture</i></span>
+  <button id="copy">Copy article for Medium</button>
+</div>
+<div id="hint">Images use hosted URLs, so they paste into Medium directly.
+</div><article><h1 class="title">Region Down, Now What? Disaster Recovery on AWS, Tested</h1><h2 class="subtitle">A hands-on cross-region DR drill with DRS, Route 53 and ARC: Mumbai to Hyderabad, RTO 14 minutes 48 seconds, RPO 2.5 seconds</h2><figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/hero.png" alt="Region Down, Now What? Disaster Recovery on AWS, Tested" data-local="assets/hero.png"></figure>
+<p>07:03:22. Your database in Mumbai stops answering. Your app just waits.</p>
+<p>This is the moment every <strong>disaster recovery (DR)</strong> plan is written for. Most of those plans are documents nobody has ever run. So I ran one: an app and its PostgreSQL database on EC2 in <strong>Mumbai (ap-south-1)</strong>, a DR site in <strong>Hyderabad (ap-south-2)</strong>, and a stopwatch.</p>
+<h1>Disaster recovery in two numbers</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-rto-rpo.png" alt="RPO and RTO on a timeline" data-local="assets/flow-rto-rpo.png"><figcaption>Notice: RPO is measured backwards from the failure, RTO forwards</figcaption></figure>
+<ul>
+<li><strong>RPO:</strong> how much data you lose. Here, <strong>2.5 seconds</strong>.</li>
+<li><strong>RTO:</strong> how long you&#39;re down. Here, <strong>14 minutes 48 seconds</strong>.</li>
+</ul>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/cards-strategies.png" alt="Four AWS DR strategies" data-local="assets/cards-strategies.png"><figcaption>Notice: this test is pilot light. Data is always copied, servers start only when needed</figcaption></figure>
+<h1>The setup</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-setup.gif" alt="Database in Mumbai replicated to Hyderabad by DRS, with a probe and a Route 53 name" data-local="assets/flow-setup.gif"><figcaption>Notice: the app only knows the name db.myapp.internal, never an IP</figcaption></figure>
+<p>Every DR setup does three jobs:</p>
+<ul>
+<li><strong>Copy the data:</strong> AWS Elastic Disaster Recovery (DRS).</li>
+<li><strong>Notice the outage:</strong> a probe Lambda <strong>in Hyderabad</strong>, plus a CloudWatch alarm. A dead region can&#39;t be trusted to report itself.</li>
+<li><strong>Move the name:</strong> Route 53, driven by health checks or by ARC (Application Recovery Controller).</li>
+</ul>
+<h1>What each service did</h1>
+<h2>DRS: the copy</h2>
+<ul>
+<li><strong>First full copy:</strong> 8 GiB in <strong>20 m 34 s</strong>.</li>
+<li><strong>After that:</strong> changes arrive within seconds.</li>
+<li><strong>On recovery:</strong> convert (≈ 3.5 min) + launch (≈ 1.5–2 min) on a <strong>fixed IP</strong>.</li>
+</ul>
+<p><strong>Why any data loss at all?</strong> DRS copies <strong>asynchronously</strong>. A write lands on the Mumbai disk first and reaches Hyderabad a moment later. Whatever was still in transit when Mumbai dropped is lost. Waiting longer to fail over adds to RTO, never to RPO.</p>
+<h2>Route 53: the name</h2>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-route53.gif" alt="How a Route 53 failover record chooses Mumbai or Hyderabad" data-local="assets/flow-route53.gif"><figcaption>Notice: if both checks are unhealthy, Route 53 still answers Mumbai, so a false alarm can&amp;#39;t move traffic</figcaption></figure>
+<h2>ARC: the switch you control</h2>
+<p>ARC comes in two flavours: <strong>Region switch</strong> (a runbook ARC executes) and <strong>routing control</strong> (on/off switches). Both appear below.</p>
+<h1>Four ways to throw the switch</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/table-options.png" alt="Comparison of the four failover options" data-local="assets/table-options.png"><figcaption>Notice the &amp;#39;goes back&amp;#39; column</figcaption></figure>
+<h2>A · Route 53 + a person</h2>
+<p>The alarm pages on-call, who runs <code>drs start-recovery</code>. Route 53 follows on its own once Hyderabad is healthy (the diagram above).</p>
+<h2>B · Automatic launch</h2>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-autolaunch.png" alt="Automatic launch only when two signals agree" data-local="assets/flow-autolaunch.png"><figcaption>Notice: the Lambda also checks a lock, so it never launches twice</figcaption></figure>
+<h2>C · ARC Region switch (my pick)</h2>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-arc-setup.png" alt="How the Region switch plan is set up" data-local="assets/flow-arc-setup.png"><figcaption>Notice: there&amp;#39;s no built-in DRS block, so two small Lambdas do the DRS work</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-regionswitch.gif" alt="Region switch plan executing step by step" data-local="assets/flow-regionswitch.gif"><figcaption>Notice: only the approval needs a human</figcaption></figure>
+<p>One approved action runs every step in order, from the DR region, and records the time of each step. The Route 53 step <strong>worked with a private hosted zone</strong>.</p>
+<h2>D · ARC routing control</h2>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-arc-rc.png" alt="How ARC routing control is set up" data-local="assets/flow-arc-rc.png"><figcaption>Notice: the safety rule stops anyone switching both regions off</figcaption></figure>
+<h1>The stopwatch</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/table-stopwatch.png" alt="RTO step by step for two runs" data-local="assets/table-stopwatch.png"><figcaption>Notice: DRS takes about 7 minutes either way. The difference is the decision and the DNS move</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/bars-dns.png" alt="How fast clients followed each kind of switch" data-local="assets/bars-dns.png"><figcaption>Notice: health checks wait for proof, ARC is told directly</figcaption></figure>
+<h1>Failback: when Mumbai comes back</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/flow-return.png" alt="What each option does when Mumbai recovers" data-local="assets/flow-return.png"><figcaption>Notice: plain Route 53 returns by itself, ARC waits for you</figcaption></figure>
+<p>Copy Hyderabad&#39;s writes home first, then move the name.</p>
+<h1>Hands-on</h1>
+<p><strong>Route 53: the DR-side health check</strong> (no data = unhealthy):</p>
+<pre><code class="language-bash">aws route53 create-health-check --caller-reference dr-hyd-$(date +%s) \
+  --health-check-config &#39;{&quot;Type&quot;:&quot;CLOUDWATCH_METRIC&quot;,
+    &quot;AlarmIdentifier&quot;:{&quot;Region&quot;:&quot;ap-south-2&quot;,&quot;Name&quot;:&quot;hyd-db-down&quot;},
+    &quot;InsufficientDataHealthStatus&quot;:&quot;Unhealthy&quot;}&#39;
+</code></pre>
+<p><strong>DRS: launch the recovery:</strong></p>
+<pre><code class="language-bash">aws drs start-recovery --region ap-south-2 --no-is-drill \
+  --source-servers sourceServerID=s-0123456789abcdef0
+</code></pre>
+<p><strong>ARC Region switch: start and approve:</strong></p>
+<pre><code class="language-bash">aws arc-region-switch start-plan-execution --region ap-south-2 \
+  --plan-arn &quot;$PLAN_ARN&quot; --target-region ap-south-2 \
+  --action activate --mode ungraceful
+
+aws arc-region-switch approve-plan-execution-step --region ap-south-2 \
+  --plan-arn &quot;$PLAN_ARN&quot; --execution-id &quot;$EXEC_ID&quot; \
+  --step-name approve --approval approve
+</code></pre>
+<p><strong>ARC routing control: flip, trying the next cluster endpoint if one fails:</strong></p>
+<pre><code class="language-bash">while read -r REGION ENDPOINT; do
+  aws route53-recovery-cluster update-routing-control-state \
+    --region &quot;$REGION&quot; --endpoint-url &quot;$ENDPOINT&quot; \
+    --routing-control-arn &quot;$HYD_SWITCH&quot; --routing-control-state On &amp;&amp; break
+done &lt; cluster-endpoints.txt
+</code></pre>
+<h1>Cost reality check</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/table-cost.png" alt="Monthly cost of each piece, plus what this lab cost" data-local="assets/table-cost.png"><figcaption>Notice: the copy is the steady cost; the switch ranges from $1 to $1,825 a month</figcaption></figure>
+<h1>Which one should you pick?</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/cards-decision.png" alt="Decision guide for the four options" data-local="assets/cards-decision.png"><figcaption>Notice: every option needs the same DRS copy and an outside probe</figcaption></figure>
+<h1>TL;DR</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/region-failover-dr/assets/tldr.png" alt="DR cheat-sheet" data-local="assets/tldr.png"><figcaption>Screenshot this one</figcaption></figure>
+<p><strong>What is your team&#39;s DR plan?</strong> Tell me in the comments.</p>
+</article><script>
+document.getElementById('copy').onclick = async () => {
+  const a = document.querySelector('article').cloneNode(true);
+  a.querySelectorAll('.embed-frame').forEach(f => { const u = f.querySelector('code').textContent; const p = document.createElement('p'); p.textContent = u; f.replaceWith(p); });
+  
+  a.querySelector('.title')?.remove(); a.querySelector('.subtitle')?.remove();
+  const htmlStr = a.innerHTML, text = a.innerText;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([htmlStr], {type:'text/html'}), 'text/plain': new Blob([text], {type:'text/plain'}) })]); }
+  catch { const r = document.createRange(); document.body.appendChild(a); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); a.remove(); }
+  const b = document.getElementById('copy'); b.textContent = 'Copied ✓ (title & subtitle: type them in Medium)'; setTimeout(() => b.textContent = 'Copy article for Medium', 3000);
+};
+</script></body></html>

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Flow Diagram</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d1117;--panel:#161d27;--panel2:#1c2531;--text:#e8edf2;--muted:#93a1b0;--edge:#3b4a5c;--accent:#ff9900;--group:#2c3a4b;--bad:#ff5d5d}
+:root[data-theme=light]{--bg:#ffffff;--panel:#f7f9fb;--panel2:#eef2f6;--text:#132030;--muted:#5b6876;--edge:#b8c3cf;--accent:#e07b00;--group:#c9d3dd;--bad:#d93636}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif}
+#stage{position:relative;width:1400px;padding:44px 56px 36px;background:var(--bg);margin:0 auto}
+body[data-mode=live]{overflow-x:hidden}
+body[data-mode=live] #stage{margin:0}
+#kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+#title{margin:6px 0 0;font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+#subtitle{margin:8px 0 0;color:var(--muted);font-size:18px}
+#canvas{position:relative;margin-top:26px;width:1288px}
+svg#edges{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.group{position:absolute;border:2px dashed var(--group);border-radius:20px}
+.group.bad{border-color:color-mix(in srgb,var(--bad) 60%,transparent);background:color-mix(in srgb,var(--bad) 5%,transparent)}
+.group.good{border-color:color-mix(in srgb,#2ecc71 55%,transparent);background:color-mix(in srgb,#2ecc71 4%,transparent)}
+.group label{position:absolute;top:-11px;left:18px;background:var(--bg);padding:0 8px;font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.node{position:absolute;width:var(--w);transform:translate(-50%,-50%);background:var(--panel);border:2px solid color-mix(in srgb,var(--c) 70%,transparent);border-radius:16px;padding:13px 15px;display:flex;gap:13px;align-items:center;transition:transform .25s,box-shadow .25s,border-color .25s;z-index:2}
+body[data-mode=live] .node{cursor:pointer}
+body[data-mode=live] .node:hover{border-color:var(--c)}
+.node .ic{width:50px;height:50px;border-radius:12px;background:var(--c);display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;letter-spacing:-.02em}
+.node .ic.emoji{font-size:26px;background:color-mix(in srgb,var(--c) 22%,var(--panel2))}
+.node .ic img{width:40px;height:40px}
+.node b{display:block;font-size:17px;font-weight:700;line-height:1.2}
+.node span{display:block;font-size:13.5px;color:var(--muted);margin-top:3px;line-height:1.3}
+.node.active{border-color:var(--c);box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 28%,transparent),0 10px 30px rgba(0,0,0,.25);transform:translate(-50%,-50%) scale(1.045)}
+.node.dim{opacity:.55}
+path.edge{fill:none;stroke:var(--edge);stroke-width:2.5;transition:stroke .25s}
+path.edge.dashed{stroke-dasharray:7 6}
+path.edge.active{stroke:var(--accent);stroke-width:3.5}
+path.edge.done{stroke:color-mix(in srgb,var(--accent) 45%,var(--edge))}
+.elabel{font-size:13.5px;font-weight:600;fill:var(--muted);paint-order:stroke;stroke:var(--bg);stroke-width:7px;stroke-linejoin:round}
+.badge circle{fill:var(--panel2);stroke:var(--edge);stroke-width:2}
+.badge text{font-size:13px;font-weight:800;fill:var(--text);text-anchor:middle;dominant-baseline:central}
+.badge.active circle{fill:var(--accent);stroke:var(--accent)}
+.badge.active text{fill:#111}
+.packet{fill:var(--accent);filter:drop-shadow(0 0 8px var(--accent))}
+#caption{margin-top:22px;min-height:60px;display:flex;align-items:center;gap:16px;font-size:21px;font-weight:500;background:var(--panel);border-radius:14px;padding:12px 18px}
+#caption .num{background:var(--accent);color:#111;border-radius:999px;min-width:38px;height:38px;display:grid;place-items:center;font-weight:800;font-size:17px;flex:none}
+#legend{display:none;margin-top:22px;grid-template-columns:1fr 1fr;gap:10px 28px;font-size:16.5px;line-height:1.35}
+#legend div{display:flex;gap:12px;align-items:flex-start}
+#legend i{font-style:normal;background:var(--accent);color:#111;border-radius:999px;min-width:28px;height:28px;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+body[data-mode=static] #legend{display:grid}
+body[data-mode=static] #caption{display:none}
+#controls{display:none;margin-top:14px;gap:10px;align-items:center;color:var(--muted);font-size:14px}
+body[data-mode=live] #controls{display:flex}
+#controls button{background:var(--panel2);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:8px 14px;font:600 14px Inter,"Segoe UI",sans-serif;cursor:pointer}
+#controls button:hover{border-color:var(--accent)}
+#controls .hint{margin-left:auto}
+#tip{position:absolute;z-index:5;max-width:320px;background:var(--panel2);border:1px solid var(--edge);border-left:4px solid var(--c,var(--accent));border-radius:12px;padding:12px 14px;font-size:14.5px;line-height:1.45;box-shadow:0 12px 32px rgba(0,0,0,.3);display:none}
+#tip b{display:block;margin-bottom:4px;font-size:15.5px}
+#watermark{position:absolute;right:56px;bottom:12px;font-size:12px;color:var(--muted);opacity:.7}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="kicker"></div>
+  <h1 id="title"></h1>
+  <p id="subtitle"></p>
+  <div id="canvas"><svg id="edges"></svg><div id="tip"></div></div>
+  <div id="caption"><span class="num">1</span><span class="txt"></span></div>
+  <div id="legend"></div>
+  <div id="controls">
+    <button id="prev">◀ Prev</button><button id="play">❚❚ Pause</button><button id="next">Next ▶</button>
+    <span class="hint">Click any service to see what it does</span>
+  </div>
+  <div id="watermark"></div>
+</div>
+<script>
+/* ======================= CONFIG START — edit only this block ======================= */
+const DIAGRAM = {
+  theme: "dark",
+  kicker: "Option D · how routing control is set up",
+  title: "On/off switches that survive a region outage",
+  subtitle: "A cluster spread across 5 regions holds the switches. Each switch drives a Route 53 health check.",
+  watermark: "",
+  height: 500,
+  groups: [{ label: "Control panel", x: 390, y: 40, w: 500, h: 430 }],
+  nodes: [
+    { id: "cl", label: "Cluster", sub: "5 regional endpoints · $2.50/h", icon: "ARC", cat: "management", x: 150, y: 245, w: 240, info: "Ready in 16 seconds. Endpoints in us-west-2, us-east-1, eu-west-1, ap-northeast-1, ap-southeast-2. Flip through any of them." },
+    { id: "sm", label: "Switch: Mumbai", sub: "ON → OFF", icon: "🎚️", cat: "client", x: 640, y: 120, w: 230, info: "Routing control for the Mumbai answer." },
+    { id: "sh", label: "Switch: Hyderabad", sub: "OFF → ON", icon: "🎚️", cat: "client", x: 640, y: 260, w: 230, info: "Routing control for the Hyderabad answer." },
+    { id: "rule", label: "Safety rule", sub: "At least 1 switch ON", icon: "🛡️", cat: "security", x: 640, y: 400, w: 230, info: "Rejected my attempt to turn both regions off." },
+    { id: "hm", label: "Health check", sub: "Healthy = switch ON", icon: "R53", cat: "network", x: 1100, y: 120, w: 220, info: "A RECOVERY_CONTROL health check attached to the PRIMARY (Mumbai) answer." },
+    { id: "hh", label: "Health check", sub: "Healthy = switch ON", icon: "R53", cat: "network", x: 1100, y: 260, w: 220, info: "Attached to the SECONDARY (Hyderabad) answer." }
+  ],
+  edges: [
+    { from: "cl", to: "sm", label: "", curve: 0 },
+    { from: "cl", to: "sh", label: "", curve: 0 },
+    { from: "sm", to: "hm", label: "", side: "h" },
+    { from: "sh", to: "hh", label: "", side: "h" },
+    { from: "rule", to: "sh", label: "guards", dashed: true }
+  ],
+  steps: [
+    { edges: [0, 1], text: "The cluster holds two switches in a control panel" },
+    { edges: [2, 3], text: "Each switch drives a health check on the failover record" },
+    { edge: 4, text: "A safety rule blocks turning both regions off" }
+  ],
+  outro: "Flip: Hyderabad ON, Mumbai OFF. Clients moved 61 s later. The cluster bills every hour, used or not."
+};
+/* ======================= CONFIG END ======================= */
+
+const CAT = {compute:"#ED7100",storage:"#7AA116",database:"#C925D1",network:"#8C4FFF",integration:"#E7157B",security:"#DD344C",analytics:"#8C4FFF",ml:"#01A88D",management:"#E7157B",client:"#5A6B86"};
+const qs = new URLSearchParams(location.search);
+const MODE = qs.get("mode") || "live";
+document.documentElement.dataset.theme = qs.get("theme") || DIAGRAM.theme || "dark";
+document.body.dataset.mode = MODE;
+const $ = s => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const toArr = v => v == null ? [] : Array.isArray(v) ? v : [v];
+
+$("#kicker").textContent = DIAGRAM.kicker || "";
+$("#title").textContent = DIAGRAM.title || "";
+$("#subtitle").textContent = DIAGRAM.subtitle || "";
+$("#watermark").textContent = DIAGRAM.watermark || "";
+const canvas = $("#canvas"), svg = $("#edges"), tip = $("#tip");
+canvas.style.height = DIAGRAM.height + "px";
+
+for (const g of DIAGRAM.groups || []) {
+  const d = document.createElement("div");
+  d.className = "group " + (g.tone || "");
+  Object.assign(d.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
+  d.innerHTML = `<label></label>`; d.querySelector("label").textContent = g.label || "";
+  canvas.appendChild(d);
+}
+
+const nodes = {};
+for (const n of DIAGRAM.nodes) {
+  const el = document.createElement("div");
+  el.className = "node";
+  el.style.left = n.x + "px"; el.style.top = n.y + "px";
+  el.style.setProperty("--c", n.color || CAT[n.cat] || CAT.client);
+  el.style.setProperty("--w", (n.w || 240) + "px");
+  const isImg = /\.(svg|png|jpe?g)$|^data:|^https?:/i.test(n.icon || "");
+  const isEmoji = !isImg && /\p{Extended_Pictographic}/u.test(n.icon || "");
+  el.innerHTML = `<div class="ic ${isEmoji ? "emoji" : ""}"></div><div><b></b><span></span></div>`;
+  const ic = el.querySelector(".ic");
+  if (isImg) { const im = document.createElement("img"); im.src = n.icon; im.alt = ""; ic.appendChild(im); } else ic.textContent = n.icon || "";
+  el.querySelector("b").textContent = n.label;
+  el.querySelector("span").textContent = n.sub || "";
+  el.addEventListener("click", ev => { if (MODE !== "live") return; ev.stopPropagation(); showTip(n, el); });
+  canvas.appendChild(el);
+  nodes[n.id] = { ...n, el };
+}
+
+// arrow markers
+const defs = svgEl("defs", {}, svg);
+for (const [id, varName] of [["arrow", "--edge"], ["arrowA", "--accent"]]) {
+  const m = svgEl("marker", { id, viewBox: "0 0 10 10", refX: 8.5, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+  svgEl("path", { d: "M0,0 L10,5 L0,10 z", style: `fill:var(${varName})` }, m);
+}
+
+const edges = DIAGRAM.edges.map((e, i) => {
+  const a = nodes[e.from], b = nodes[e.to];
+  const aw = a.el.offsetWidth / 2, ah = a.el.offsetHeight / 2, bw = b.el.offsetWidth / 2, bh = b.el.offsetHeight / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const horiz = e.side ? e.side === "h" : Math.abs(dx) / (aw + bw) >= Math.abs(dy) / (ah + bh);
+  const gap = 6, cv = e.curve || 0;
+  let d, sx, sy, ex, ey;
+  if (horiz) {
+    const s = Math.sign(dx) || 1;
+    sx = a.x + s * (aw + gap); sy = a.y; ex = b.x - s * (bw + gap + 3); ey = b.y;
+    const c = Math.max(40, Math.abs(ex - sx) / 2);
+    d = `M${sx},${sy} C${sx + s * c},${sy + cv} ${ex - s * c},${ey + cv} ${ex},${ey}`;
+  } else {
+    const s = Math.sign(dy) || 1;
+    sx = a.x; sy = a.y + s * (ah + gap); ex = b.x; ey = b.y - s * (bh + gap + 3);
+    const c = Math.max(30, Math.abs(ey - sy) / 2);
+    d = `M${sx},${sy} C${sx + cv},${sy + s * c} ${ex + cv},${ey - s * c} ${ex},${ey}`;
+  }
+  const path = svgEl("path", { d, class: "edge" + (e.dashed ? " dashed" : ""), "marker-end": "url(#arrow)" }, svg);
+  const len = path.getTotalLength();
+  const mid = path.getPointAtLength(len / 2);
+  let label = null;
+  if (e.label) {
+    // labels sit on the outside of curved edges (above for curve<0, below for curve>0)
+    label = svgEl("text", horiz ? { x: mid.x, y: cv > 0 ? mid.y + 34 : mid.y - 20, "text-anchor": "middle", class: "elabel" } : { x: mid.x + (cv < 0 ? -24 : 24), y: mid.y + 5, "text-anchor": cv < 0 ? "end" : "start", class: "elabel" }, svg);
+    label.textContent = e.label;
+  }
+  return { ...e, i, path, len, mid, horiz, a, b };
+});
+
+// step badges on the first edge of each step
+const steps = DIAGRAM.steps || [];
+const badges = [];
+steps.forEach((s, si) => {
+  const e = edges[toArr(s.edge ?? s.edges)[0]];
+  if (!e) return;
+  const g = svgEl("g", { class: "badge", transform: `translate(${e.mid.x},${e.mid.y})` }, svg);
+  svgEl("circle", { r: 13 }, g);
+  svgEl("text", {}, g).textContent = si + 1;
+  badges[si] = g;
+});
+const packets = edges.map(() => svgEl("circle", { r: 7, class: "packet", style: "display:none" }, svg));
+
+// static legend
+$("#legend").innerHTML = steps.map((s, i) => `<div><i>${i + 1}</i><span></span></div>`).join("");
+$("#legend").querySelectorAll("span").forEach((sp, i) => sp.textContent = steps[i].text);
+
+// timeline
+const TRAVEL = 1300, HOLD = 1200, STEP = TRAVEL + HOLD, OUTRO = 2200;
+const TOTAL = steps.length * STEP + OUTRO;
+const ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+
+function setStep(i, p) {
+  edges.forEach(e => { e.path.classList.remove("active", "done"); e.path.setAttribute("marker-end", "url(#arrow)"); });
+  Object.values(nodes).forEach(n => n.el.classList.remove("active"));
+  badges.forEach(b => b && b.classList.remove("active"));
+  packets.forEach(pk => pk.style.display = "none");
+  const cap = $("#caption");
+  if (i < 0) {
+    edges.forEach(e => e.path.classList.add("done"));
+    cap.querySelector(".num").textContent = "✓";
+    cap.querySelector(".txt").textContent = DIAGRAM.outro || "";
+    return;
+  }
+  for (let k = 0; k < i; k++) toArr(steps[k].edge ?? steps[k].edges).forEach(ei => edges[ei] && edges[ei].path.classList.add("done"));
+  const s = steps[i];
+  for (const ei of toArr(s.edge ?? s.edges)) {
+    const e = edges[ei]; if (!e) continue;
+    e.path.classList.remove("done"); e.path.classList.add("active"); e.path.setAttribute("marker-end", "url(#arrowA)");
+    e.a.el.classList.add("active");
+    if (p >= 1) e.b.el.classList.add("active");
+    if (p < 1 && MODE !== "static") {
+      const pt = e.path.getPointAtLength(ease(p) * e.len);
+      const pk = packets[ei]; pk.style.display = ""; pk.setAttribute("cx", pt.x); pk.setAttribute("cy", pt.y);
+    }
+  }
+  toArr(s.nodes).forEach(id => nodes[id] && nodes[id].el.classList.add("active"));
+  badges[i] && badges[i].classList.add("active");
+  cap.querySelector(".num").textContent = i + 1;
+  cap.querySelector(".txt").textContent = s.text;
+}
+function renderAt(t) {
+  const tt = ((t % TOTAL) + TOTAL) % TOTAL;
+  const i = Math.floor(tt / STEP);
+  if (i >= steps.length) setStep(-1, 0); else setStep(i, Math.min(1, (tt - i * STEP) / TRAVEL));
+}
+window.__duration = TOTAL;
+window.__renderAt = renderAt;
+
+function showTip(n, el) {
+  tip.innerHTML = "<b></b><div></div>";
+  tip.querySelector("b").textContent = n.label;
+  tip.querySelector("div").textContent = n.info || n.sub || "";
+  tip.style.setProperty("--c", n.color || CAT[n.cat] || CAT.client);
+  tip.style.display = "block";
+  const left = Math.min(n.x - 40, 1288 - 330), below = n.y + el.offsetHeight / 2 + 12;
+  tip.style.left = Math.max(0, left) + "px";
+  tip.style.top = (below + tip.offsetHeight > DIAGRAM.height ? n.y - el.offsetHeight / 2 - tip.offsetHeight - 12 : below) + "px";
+}
+document.addEventListener("click", () => tip.style.display = "none");
+
+if (MODE === "static") {
+  edges.forEach(e => e.path.classList.add("done"));
+} else if (MODE === "gif") {
+  renderAt(0);
+} else {
+  let t = 0, last = performance.now(), playing = true;
+  const loop = now => { if (playing) t += now - last; last = now; renderAt(t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  const cur = () => Math.floor((((t % TOTAL) + TOTAL) % TOTAL) / STEP);
+  const jump = i => { t = Math.max(0, Math.min(steps.length, i)) * STEP + (i < steps.length ? TRAVEL : 0); playing = false; $("#play").textContent = "▶ Play"; };
+  $("#play").onclick = () => { playing = !playing; $("#play").textContent = playing ? "❚❚ Pause" : "▶ Play"; };
+  $("#prev").onclick = () => jump(Math.min(cur(), steps.length) - 1);
+  $("#next").onclick = () => jump(cur() + 1);
+  // fit to narrow containers (CodePen embeds on Medium)
+  const fit = () => { const w = document.documentElement.clientWidth; const s = Math.min(1, w / 1400); const st = $("#stage"); st.style.transformOrigin = "0 0"; st.style.transform = `scale(${s})`; document.body.style.height = (st.offsetHeight * s) + "px"; };
+  addEventListener("resize", fit); fit();
+}
+</script>
+</body>
+</html>
