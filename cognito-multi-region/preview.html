@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview · Region Down, Can Users Still Log In? Cognito Multi-Region</title><meta name="description" content="Tested Mumbai → Hyderabad. A hands-on handbook: set up a Cognito replica in 6 steps, what replicates in about a second, and what stops working during a failover">
+<meta property="og:title" content="Region Down, Can Users Still Log In? Cognito Multi-Region"><meta property="og:description" content="Tested Mumbai → Hyderabad. A hands-on handbook: set up a Cognito replica in 6 steps, what replicates in about a second, and what stops working during a failover">
+<meta property="og:image" content="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/hero.png">
+<style>
+*{box-sizing:border-box} body{margin:0;background:#fff;color:#242424;font:20px/1.6 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif}
+article{max-width:700px;margin:0 auto;padding:56px 24px 120px}
+h1,h2,h3,figcaption,#bar,#hint{font-family:"Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+h1.title{font-size:42px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2.subtitle{font-size:22px;color:#6b6b6b;font-weight:400;margin:0 0 36px;line-height:1.4}
+article h1:not(.title){font-size:28px;margin:52px 0 6px;letter-spacing:-.01em;font-weight:750}
+article h2:not(.subtitle){font-size:22px;margin:36px 0 4px;font-weight:700}
+p{margin:14px 0} a{color:inherit} strong{font-weight:700}
+figure{margin:36px -60px} figure img{width:100%;display:block;border-radius:4px}
+figcaption{text-align:center;color:#6b6b6b;font-size:14.5px;margin-top:10px}
+blockquote{margin:28px 0;padding:2px 0 2px 22px;border-left:3px solid #242424;font-style:italic}
+pre{background:#f2f2f2;padding:18px 20px;border-radius:4px;overflow-x:auto;font-size:15px;line-height:1.5}
+code{font-family:Menlo,Consolas,monospace;font-size:.86em;background:#f2f2f2;padding:2px 5px;border-radius:3px} pre code{background:none;padding:0;font-size:inherit}
+ul,ol{padding-left:28px} li{margin:6px 0}
+hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";letter-spacing:.6em;color:#6b6b6b}
+.embed-frame{margin:32px -60px} .embed-frame iframe{width:100%;height:620px;border:0;border-radius:6px;background:#0d1117}
+.embed-note{font:13px "Segoe UI",sans-serif;color:#1a8917;margin-top:6px;text-align:center}
+.embed-link{font:15px "Segoe UI",sans-serif;background:#f7f7f7;padding:12px 16px;border-radius:6px}
+#bar{position:sticky;top:0;z-index:9;background:#111;color:#eee;font-size:14px;display:flex;gap:16px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+#bar .tags i{font-style:normal;background:#333;padding:3px 9px;border-radius:99px;margin-right:6px}
+#bar button{margin-left:auto;background:#1a8917;color:#fff;border:0;border-radius:99px;padding:8px 16px;font-weight:600;cursor:pointer}
+#hint{background:#fff8e6;color:#5c4a00;font-size:14px;padding:10px 20px;line-height:1.6}
+@media (max-width:840px){figure,.embed-frame{margin-left:0;margin-right:0}}
+</style></head><body class="preview"><div id="bar">
+  <b>Preview</b><span>3 min read · 638 words · 10 images · 0 embeds</span>
+  <span class="tags"><i>aws</i><i>amazon-cognito</i><i>disaster-recovery</i><i>authentication</i><i>cloud-architecture</i></span>
+  <button id="copy">Copy article for Medium</button>
+</div>
+<div id="hint">Images use hosted URLs, so they paste into Medium directly.
+</div><article><h1 class="title">Region Down, Can Users Still Log In? Cognito Multi-Region</h1><h2 class="subtitle">Tested Mumbai → Hyderabad. A hands-on handbook: set up a Cognito replica in 6 steps, what replicates in about a second, and what stops working during a failover</h2><figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/hero.png" alt="Region Down, Can Users Still Log In? Cognito Multi-Region" data-local="assets/hero.png"></figure>
+<p>In my last post, <a href="https://atharvarode.github.io/medium-posts/region-failover-dr/">Region Down, Now What?</a>, I failed a database over from Mumbai to Hyderabad in 14 minutes 48 seconds.</p>
+<p>There was a gap in that plan. <strong>Users have to log in before they can reach anything</strong>, and the login lived in one Region.</p>
+<h1>The gap</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/flow-gap.png" alt="The database failed over, but the Cognito user pool was still in Mumbai" data-local="assets/flow-gap.png"><figcaption>Notice: the recovered stack is useless without a token</figcaption></figure>
+<p>Since June 2026, Amazon Cognito can <strong>replicate a user pool to a second Region</strong>. I set one up from Mumbai to Hyderabad and tested what it actually does.</p>
+<h1>How it works</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/flow-how.gif" alt="One user directory in two Regions: the primary takes writes, the replica signs users in" data-local="assets/flow-how.gif"><figcaption>Notice: same pool ID, same issuer, same signing keys in both Regions</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/bars-lag.png" alt="Replication lag measured from Mumbai to Hyderabad" data-local="assets/bars-lag.png"><figcaption>Notice: everything arrived within 1.4 seconds</figcaption></figure>
+<h1>The handbook: set it up in 6 steps</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/flow-steps.png" alt="Six setup steps from KMS key to an active replica" data-local="assets/flow-steps.png"><figcaption>Notice: steps 1–3 happen once on the primary</figcaption></figure>
+<p><strong>1. Multi-Region KMS key</strong> in the primary Region, plus a replica key:</p>
+<pre><code class="language-bash">aws kms create-key --region ap-south-1 --multi-region \
+  --policy file://key-policy.json --description &quot;cognito user pool&quot;
+aws kms replicate-key --region ap-south-1 --key-id mrk-xxxx \
+  --replica-region ap-south-2 --policy file://key-policy.json
+</code></pre>
+<p><strong>2. Key policy.</strong> Allow <strong>both</strong> <code>cognito-idp.amazonaws.com</code> and <code>identitystore.amazonaws.com</code> to use the key (Encrypt, Decrypt, GenerateDataKey*, ReEncrypt*, DescribeKey). Don&#39;t put an <code>aws:SourceAccount</code> condition on the identitystore statement, or user pool creation fails.</p>
+<p><strong>3. User pool:</strong> Essentials or Plus, with the key and the <strong>updated issuer</strong>:</p>
+<pre><code class="language-bash">aws cognito-idp create-user-pool --region ap-south-1 --pool-name my-pool \
+  --user-pool-tier ESSENTIALS \
+  --key-configuration KeyType=CUSTOMER_MANAGED_KEY,KmsKeyArn=arn:aws:kms:ap-south-1:...:key/mrk-xxxx \
+  --issuer-configuration Type=UPDATED --username-attributes email
+</code></pre>
+<p><strong>4. Create the replica</strong> (≈ 4 m 43 s). It starts INACTIVE: users can be read, but sign-in is refused.</p>
+<pre><code class="language-bash">aws cognito-idp create-user-pool-replica --region ap-south-1 \
+  --user-pool-id ap-south-1_xxxx --region-name ap-south-2
+</code></pre>
+<p><strong>5. Regional settings:</strong> email, SMS, Lambda triggers, log export and WAF are set per Region. Everything else follows the primary.</p>
+<p><strong>6. Activate</strong> (≈ 12 s):</p>
+<pre><code class="language-bash">aws cognito-idp update-user-pool-replica --region ap-south-1 \
+  --user-pool-id ap-south-1_xxxx --region-name ap-south-2 --status ACTIVE
+</code></pre>
+<p>To remove it later, set it back to <code>INACTIVE</code> first. An ACTIVE replica can&#39;t be deleted.</p>
+<h1>Failing over</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/flow-failover.gif" alt="Managed login fails over with a Route 53 health check; SDK apps fall back in code" data-local="assets/flow-failover.gif"><figcaption>Notice: with a 2-second timeout, sign-in still succeeded through Hyderabad</figcaption></figure>
+<ul>
+<li><strong>Managed login and OAuth:</strong> set <code>Routing.Failover</code> on your custom domain (<code>update-user-pool-domain</code>) with the replica Region and a Route 53 health check. Cognito serves from the replica while the check is unhealthy.</li>
+<li><strong>Apps using the API or SDK:</strong> your code picks the Region. Try the primary with a short timeout, then call <code>cognito-idp.ap-south-2.amazonaws.com</code>.</li>
+</ul>
+<p><strong>Tokens don&#39;t care which Region issued them.</strong> Both Regions used the same issuer (<code>https://issuer-cognito-idp.ap-south-1.amazonaws.com/&lt;pool-id&gt;</code>) and the same signing key. A token from Hyderabad verified against the same JWKS, and a Mumbai refresh token worked in Hyderabad. <strong>Signed-in users stay signed in.</strong></p>
+<h1>Limitations: what doesn&#39;t work during a failover</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/table-works.png" alt="What the replica does and doesn't do" data-local="assets/table-works.png"><figcaption>Notice: the replica is for signing in, not for changing anything</figcaption></figure>
+<ul>
+<li><strong>No new users.</strong> Sign-up and admin create are both refused.</li>
+<li><strong>No password resets or profile updates.</strong> Forgot password, change password and attribute updates are all refused.</li>
+<li><strong>Users with TOTP MFA can&#39;t sign in at all</strong> during a failover. Hyderabad answered: <em>&quot;user must authenticate with TOTP software token, which is not enabled for this user pool in this region&quot;</em>. They can only authenticate while the primary Region is serving requests.</li>
+<li><strong>Passkeys and first-time federated users</strong> don&#39;t work on the replica (per the docs).</li>
+</ul>
+<p>Every refused call returned the same error: <code>OperationNotEnabledException: This operation is not enabled in this region for this User Pool</code>.</p>
+<h1>Cost reality check</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/table-cost.png" alt="What the replica adds to the bill" data-local="assets/table-cost.png"><figcaption>Notice: priced per monthly active user, per replica Region</figcaption></figure>
+<h1>When is it worth it?</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/cards-when.png" alt="When to use Cognito multi-Region replication" data-local="assets/cards-when.png"><figcaption>Notice: it only pays off if the rest of your stack can fail over too</figcaption></figure>
+<p>Pair it with a database DR plan like the one in <a href="https://atharvarode.github.io/medium-posts/region-failover-dr/">my last post</a>: <strong>DRS brings the data back, and the Cognito replica lets users back in.</strong></p>
+<h1>TL;DR</h1>
+<figure><img src="https://atharvarode.github.io/medium-posts/cognito-multi-region/assets/tldr.png" alt="Cognito multi-Region cheat-sheet" data-local="assets/tldr.png"><figcaption>Screenshot this one</figcaption></figure>
+<p><strong>What is your team&#39;s DR plan for sign-in?</strong> Tell me in the comments.</p>
+</article><script>
+document.getElementById('copy').onclick = async () => {
+  const a = document.querySelector('article').cloneNode(true);
+  a.querySelectorAll('.embed-frame').forEach(f => { const u = f.querySelector('code').textContent; const p = document.createElement('p'); p.textContent = u; f.replaceWith(p); });
+  
+  a.querySelector('.title')?.remove(); a.querySelector('.subtitle')?.remove();
+  const htmlStr = a.innerHTML, text = a.innerText;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([htmlStr], {type:'text/html'}), 'text/plain': new Blob([text], {type:'text/plain'}) })]); }
+  catch { const r = document.createRange(); document.body.appendChild(a); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); a.remove(); }
+  const b = document.getElementById('copy'); b.textContent = 'Copied ✓ (title & subtitle: type them in Medium)'; setTimeout(() => b.textContent = 'Copy article for Medium', 3000);
+};
+</script></body></html>

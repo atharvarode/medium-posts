@@ -1,0 +1,16 @@
+{
+  "title": "Region Down, Can Users Still Log In? Cognito Multi-Region",
+  "subtitle": "Tested Mumbai → Hyderabad. A hands-on handbook: set up a Cognito replica in 6 steps, what replicates in about a second, and what stops working during a failover",
+  "tags": [
+    "aws",
+    "amazon-cognito",
+    "disaster-recovery",
+    "authentication",
+    "cloud-architecture"
+  ],
+  "canonical": "",
+  "cover": "assets/hero.png",
+  "words": 638,
+  "minutes": 3,
+  "embeds": []
+}
