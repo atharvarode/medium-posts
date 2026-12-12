@@ -79,7 +79,7 @@ hr{border:0;text-align:center;margin:40px 0} hr::before{content:"· · ·";lette
 <figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/table-compare.png" alt="Comparison of SQS, SNS and EventBridge" data-local="assets/table-compare.png"><figcaption>The one-word summary: SQS waits, SNS shouts, EventBridge routes</figcaption></figure>
 <h1>Better together</h1>
 <p>In production you rarely pick just one. You combine a <strong>router</strong> that decides <em>who</em> gets the message with a <strong>buffer</strong> that protects <em>each</em> consumer.</p>
-<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-combo.png" alt="SNS or EventBridge in front, one SQS queue per consumer" data-local="assets/flow-combo.png"><figcaption>Notice: each consumer gets its own queue, so a slow SMS service can&amp;#39;t hold up the rider service</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/sqs-sns-eventbridge/assets/flow-combo.png" alt="SNS or EventBridge in front, one SQS queue per consumer" data-local="assets/flow-combo.png"><figcaption>Notice: each consumer gets its own queue, so a slow SMS service can't hold up the rider service</figcaption></figure>
 <ul>
 <li><strong>SNS → SQS fan-out:</strong> simple, cheap, high volume. Use it when every consumer wants (roughly) every message.</li>
 <li><strong>EventBridge → SQS:</strong> when routing depends on <em>what&#39;s in</em> the event, or the events come from AWS services and SaaS tools.</li>
