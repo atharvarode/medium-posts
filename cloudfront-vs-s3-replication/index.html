@@ -191,7 +191,7 @@ aws s3api put-bucket-replication --bucket my-reports-use1 \
 </code></pre>
 <p><strong>Cleanup:</strong> remove the replication rule (<code>aws s3api delete-bucket-replication</code>), then empty both buckets, including old versions, before deleting them.</p>
 <h1>Which one do I need?</h1>
-<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/cards-decision.png" alt="Decision guide for CloudFront vs S3 Replication"><figcaption>Start with who&amp;#39;s fetching, then how often files are reopened</figcaption></figure>
+<figure><img src="https://atharvarode.github.io/medium-posts/cloudfront-vs-s3-replication/assets/cards-decision.png" alt="Decision guide for CloudFront vs S3 Replication"><figcaption>Start with who's fetching, then how often files are reopened</figcaption></figure>
 <p>The last card is worth a sentence. <strong>You don&#39;t have to choose.</strong> Replicate to Mumbai, then point a CloudFront distribution at the Mumbai bucket. First views come from a nearby origin, repeat views from the edge, and you get a disaster-recovery copy for free.</p>
 <h1>Gotchas I&#39;d want to know on day one</h1>
 <ul>
